@@ -1,0 +1,210 @@
+import AppKit
+import AVKit
+import SwiftUI
+import Combine
+import ClipKit
+
+/// Window with the video and the system trimming bar (the same one QuickTime uses).
+@MainActor
+final class TrimWindowController: NSObject, NSWindowDelegate {
+    private(set) var url: URL
+    private let window: NSWindow
+    private let playerView = AVPlayerView()
+    private let state = TrimState()
+    private var statusObserver: AnyCancellable?
+    private var autoTrim: Bool
+    /// Called with the old file and the one that now holds the recording (nil = moved to Trash).
+    var onFileChanged: ((URL, URL?) -> Void)?
+    var onClose: (() -> Void)?
+
+    init(url: URL, autoTrim: Bool) {
+        self.url = url
+        self.autoTrim = autoTrim
+        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 880, height: 600),
+                          styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                          backing: .buffered, defer: false)
+        super.init()
+        window.isReleasedWhenClosed = false
+        window.titlebarAppearsTransparent = false
+        window.minSize = NSSize(width: 560, height: 400)
+        window.delegate = self
+
+        playerView.controlsStyle = .floating
+        playerView.showsFullScreenToggleButton = true
+
+        let bar = NSHostingView(rootView: TrimBar(state: state,
+                                                  onTrash: { [weak self] in self?.trash() },
+                                                  onReveal: { [weak self] in self?.reveal() },
+                                                  onTrim: { [weak self] in self?.beginTrimming() }))
+        let root = NSView()
+        playerView.translatesAutoresizingMaskIntoConstraints = false
+        bar.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(playerView)
+        root.addSubview(bar)
+        NSLayoutConstraint.activate([
+            playerView.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            playerView.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            playerView.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor),
+            playerView.bottomAnchor.constraint(equalTo: bar.topAnchor),
+            bar.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            bar.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            bar.bottomAnchor.constraint(equalTo: root.bottomAnchor)
+        ])
+        window.contentView = root
+        load()
+        window.center()
+    }
+
+    func show() {
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    private func load() {
+        window.title = url.deletingPathExtension().lastPathComponent
+        window.representedURL = url
+        let item = AVPlayerItem(url: url)
+        playerView.player = AVPlayer(playerItem: item)
+        state.busy = false
+        Task { [weak self] in
+            guard let self, let info = await RecordingInfo.load(self.url) else { return }
+            self.state.info = LF("trim.info", Format.duration(info.duration), bytes(info.size), info.url.lastPathComponent)
+        }
+        statusObserver = item.publisher(for: \.status)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] status in
+                guard let self, status == .readyToPlay else { return }
+                self.statusObserver = nil
+                if self.autoTrim { self.beginTrimming() }
+            }
+    }
+
+    private func beginTrimming() {
+        guard !state.busy, playerView.canBeginTrimming else { return }
+        autoTrim = false
+        state.trimming = true
+        playerView.beginTrimming { [weak self] result in
+            Task { @MainActor in
+                guard let self else { return }
+                self.state.trimming = false
+                if result == .okButton { self.applyTrim() }
+            }
+        }
+    }
+
+    private func applyTrim() {
+        guard let item = playerView.player?.currentItem else { return }
+        let duration = item.duration
+        var start = item.reversePlaybackEndTime
+        var end = item.forwardPlaybackEndTime
+        if !start.isValid || start.isIndefinite { start = .zero }
+        if !end.isValid || end.isIndefinite { end = duration }
+        let range = CMTimeRange(start: start, end: end)
+        // Nothing cut off – nothing to do.
+        let tol = CMTime(value: 1, timescale: 20)
+        if CMTimeCompare(start, tol) < 0 && duration.isValid && CMTimeCompare(CMTimeSubtract(duration, end), tol) < 0 {
+            return
+        }
+        guard CMTimeCompare(range.duration, .zero) > 0 else { return }
+
+        let src = url
+        let replace = Prefs.shared.replaceOnTrim
+        let dir = src.deletingLastPathComponent()
+        let tmp = dir.appendingPathComponent(".\(UUID().uuidString).mp4")
+        state.busy = true
+        Task { [weak self] in
+            do {
+                try await Finalizer.trim(src: src, range: range, dst: tmp)
+                var result: URL
+                if replace {
+                    self?.playerView.player?.replaceCurrentItem(with: nil)
+                    _ = try FileManager.default.replaceItemAt(src, withItemAt: tmp)
+                    result = src
+                } else {
+                    let name = Naming.derivedName(src.lastPathComponent, suffix: L("file.trimmed"))
+                    result = Naming.uniqueURL(in: dir, name: name) { FileManager.default.fileExists(atPath: $0.path) }
+                    try FileManager.default.moveItem(at: tmp, to: result)
+                }
+                guard let self else { return }
+                self.url = result
+                self.onFileChanged?(src, result)
+                self.load()
+            } catch {
+                try? FileManager.default.removeItem(at: tmp)
+                guard let self else { return }
+                self.state.busy = false
+                if self.playerView.player?.currentItem == nil { self.load() }
+                showAlert(L("error.trim"), error.localizedDescription)
+            }
+        }
+    }
+
+    private func trash() {
+        playerView.player?.replaceCurrentItem(with: nil)
+        do {
+            try FileManager.default.trashItem(at: url, resultingItemURL: nil)
+            onFileChanged?(url, nil)
+            window.close()
+        } catch {
+            load()
+            showAlert(L("error.save"), error.localizedDescription)
+        }
+    }
+
+    private func reveal() {
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        playerView.player?.pause()
+        playerView.player = nil
+        onClose?()
+    }
+}
+
+@MainActor
+final class TrimState: ObservableObject {
+    @Published var info = ""
+    @Published var busy = false
+    @Published var trimming = false
+}
+
+private struct TrimBar: View {
+    @ObservedObject var state: TrimState
+    @ObservedObject var prefs = Prefs.shared
+    let onTrash: () -> Void
+    let onReveal: () -> Void
+    let onTrim: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            if state.busy {
+                ProgressView().controlSize(.small)
+                Text(L("trim.saving")).foregroundStyle(.secondary)
+            } else if state.trimming {
+                Text(L("trim.hint")).foregroundStyle(.secondary)
+            } else {
+                Text(state.info).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+            }
+            Spacer(minLength: 8)
+            Toggle(L("trim.replace"), isOn: $prefs.replaceOnTrim)
+                .toggleStyle(.checkbox)
+                .fixedSize()
+            Button(L("trim.trash"), role: .destructive, action: onTrash)
+                .glassButton()
+                .disabled(state.busy)
+            Button(L("trim.reveal"), action: onReveal)
+                .glassButton()
+                .disabled(state.busy)
+            if !state.trimming {
+                Button(L("trim.start"), action: onTrim)
+                    .prominentGlassButton()
+                    .disabled(state.busy)
+            }
+        }
+        .font(.callout)
+        .controlSize(.large)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+    }
+}
