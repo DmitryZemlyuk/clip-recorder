@@ -59,7 +59,7 @@ final class TrimWindowController: NSObject, NSWindowDelegate {
             toast.leadingAnchor.constraint(equalTo: playerView.leadingAnchor, constant: 16),
             toast.trailingAnchor.constraint(equalTo: playerView.trailingAnchor, constant: -16),
             toast.topAnchor.constraint(equalTo: playerView.topAnchor, constant: 14),
-            toast.heightAnchor.constraint(equalToConstant: 44)
+            toast.heightAnchor.constraint(equalToConstant: 64)
         ])
         window.contentView = root
         load()
@@ -187,14 +187,18 @@ final class TrimState: ObservableObject {
     @Published var busy = false
     @Published var trimming = false
     @Published var toast: String?
+    /// Changes on every toast, so the checkmark bounces even when the text repeats.
+    @Published var toastID = 0
     private var toastTask: Task<Void, Never>?
 
     /// Shows a short confirmation over the video for a few seconds.
     func show(_ message: String) {
         toastTask?.cancel()
-        withAnimation(.spring(duration: 0.35)) { toast = message }
+        if toast != nil { toast = nil }   // replay the entrance for a new message
+        toastID += 1
+        withAnimation(.spring(response: 0.45, dampingFraction: 0.6)) { toast = message }
         toastTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(3.5))
+            try? await Task.sleep(for: .seconds(4))
             guard !Task.isCancelled else { return }
             withAnimation(.easeOut(duration: 0.3)) { self?.toast = nil }
         }
@@ -210,13 +214,19 @@ private struct ToastView: View {
                 Label {
                     Text(text).lineLimit(1).truncationMode(.middle)
                 } icon: {
-                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(.white, .green)
+                        .symbolEffect(.bounce.up, value: state.toastID)
                 }
-                .font(.callout.weight(.medium))
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
+                .font(.body.weight(.semibold))
+                .padding(.horizontal, 16)
+                .padding(.vertical, 9)
                 .glassCapsule()
-                .transition(.move(edge: .top).combined(with: .opacity))
+                .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
+                .id(state.toastID)
+                .transition(.asymmetric(
+                    insertion: .scale(scale: 0.5, anchor: .top).combined(with: .opacity).combined(with: .offset(y: -18)),
+                    removal: .opacity.combined(with: .offset(y: -10))))
                 .accessibilityAddTraits(.isStaticText)
             }
         }
