@@ -236,6 +236,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 pointSize: area?.size ?? size,
                 backingScale: screen.backingScaleFactor,
                 showCursor: prefs.showCursor,
+                showClicks: prefs.showClicks,
                 systemAudio: prefs.systemAudio,
                 microphoneID: micID,
                 quality: prefs.quality,

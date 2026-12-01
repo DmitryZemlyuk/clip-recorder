@@ -72,6 +72,7 @@ final class Prefs: ObservableObject {
 
     @Published var mode: CaptureMode { didSet { d.set(mode.rawValue, forKey: "mode") } }
     @Published var showCursor: Bool { didSet { d.set(showCursor, forKey: "showCursor") } }
+    @Published var showClicks: Bool { didSet { d.set(showClicks, forKey: "showClicks") } }
     @Published var systemAudio: Bool { didSet { d.set(systemAudio, forKey: "systemAudio") } }
     @Published var microphone: Bool { didSet { d.set(microphone, forKey: "microphone") } }
     /// AVCaptureDevice.uniqueID; "" = the system default input.
@@ -86,6 +87,7 @@ final class Prefs: ObservableObject {
         d.register(defaults: [
             "mode": CaptureMode.area.rawValue,
             "showCursor": true,
+            "showClicks": false,
             "systemAudio": true,
             "microphone": false,
             "micID": "",
@@ -96,6 +98,7 @@ final class Prefs: ObservableObject {
         ])
         mode = CaptureMode(rawValue: d.string(forKey: "mode") ?? "") ?? .area
         showCursor = d.bool(forKey: "showCursor")
+        showClicks = d.bool(forKey: "showClicks")
         systemAudio = d.bool(forKey: "systemAudio")
         microphone = d.bool(forKey: "microphone")
         micID = d.string(forKey: "micID") ?? ""

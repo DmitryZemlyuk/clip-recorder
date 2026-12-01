@@ -82,6 +82,10 @@ struct PopoverView: View {
         VStack(spacing: 0) {
             OptionRow(icon: "cursorarrow", title: L("opt.cursor"), isOn: $prefs.showCursor)
             Divider().padding(.leading, 30)
+            OptionRow(icon: "cursorarrow.click", title: L("opt.clicks"), isOn: $prefs.showClicks)
+                .disabled(!prefs.showCursor)
+                .opacity(prefs.showCursor ? 1 : 0.45)
+            Divider().padding(.leading, 30)
             OptionRow(icon: "speaker.wave.2", title: L("opt.system"), isOn: $prefs.systemAudio)
             Divider().padding(.leading, 30)
             OptionRow(icon: "mic", title: L("opt.mic"), isOn: $prefs.microphone) {

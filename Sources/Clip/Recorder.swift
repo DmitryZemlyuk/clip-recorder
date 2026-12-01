@@ -13,6 +13,8 @@ struct RecordingConfig {
     let pointSize: CGSize
     let backingScale: CGFloat
     let showCursor: Bool
+    /// Circles around the pointer on each click (drawn by ScreenCaptureKit).
+    let showClicks: Bool
     let systemAudio: Bool
     /// nil = no microphone, "" = the default input, otherwise AVCaptureDevice.uniqueID.
     let microphoneID: String?
@@ -70,6 +72,7 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
         if let r = c.sourceRect { cfg.sourceRect = r }
         cfg.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(fps))
         cfg.showsCursor = c.showCursor
+        cfg.showMouseClicks = c.showCursor && c.showClicks
         cfg.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
         cfg.colorSpaceName = CGColorSpace.sRGB
         cfg.colorMatrix = CGDisplayStream.yCbCrMatrix_ITU_R_709_2

@@ -23,6 +23,7 @@
 "mode.area" = "Area";
 "mode.screen" = "Whole screen";
 "ok" = "OK";
+"opt.clicks" = "Show clicks";
 "opt.cursor" = "Show pointer";
 "opt.mic" = "Microphone";
 "opt.system" = "System sound";

@@ -9,6 +9,7 @@ S = {
 "mode.area": ("Area", "Область", "Область"),
 "mode.screen": ("Whole screen", "Весь экран", "Весь екран"),
 "opt.cursor": ("Show pointer", "Показывать курсор", "Показувати курсор"),
+"opt.clicks": ("Show clicks", "Показывать клики", "Показувати кліки"),
 "opt.system": ("System sound", "Звук системы", "Звук системи"),
 "opt.mic": ("Microphone", "Микрофон", "Мікрофон"),
 "mic.default": ("Default", "По умолчанию", "За замовчуванням"),
