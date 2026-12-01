@@ -13,8 +13,8 @@ struct RecordingConfig {
     let pointSize: CGSize
     let backingScale: CGFloat
     let showCursor: Bool
-    /// Circles around the pointer on each click (drawn by ScreenCaptureKit).
-    let showClicks: Bool
+    /// Windows of the excluded apps that stay in the recording (Clip's click overlay).
+    let includedWindows: [SCWindow]
     let systemAudio: Bool
     /// nil = no microphone, "" = the default input, otherwise AVCaptureDevice.uniqueID.
     let microphoneID: String?
@@ -72,7 +72,8 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
         if let r = c.sourceRect { cfg.sourceRect = r }
         cfg.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(fps))
         cfg.showsCursor = c.showCursor
-        cfg.showMouseClicks = c.showCursor && c.showClicks
+        // ScreenCaptureKit's own click circles don't show up; ClickOverlay draws them.
+        cfg.showMouseClicks = false
         cfg.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
         cfg.colorSpaceName = CGColorSpace.sRGB
         cfg.colorMatrix = CGDisplayStream.yCbCrMatrix_ITU_R_709_2
@@ -128,7 +129,7 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
         guard w.startWriting() else { throw RecorderError.writer(w.error) }
         writer = w
 
-        let filter = SCContentFilter(display: c.display, excludingApplications: c.excludedApps, exceptingWindows: [])
+        let filter = SCContentFilter(display: c.display, excludingApplications: c.excludedApps, exceptingWindows: c.includedWindows)
         let s = SCStream(filter: filter, configuration: cfg, delegate: self)
         try s.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
         if c.systemAudio { try s.addStreamOutput(self, type: .audio, sampleHandlerQueue: queue) }

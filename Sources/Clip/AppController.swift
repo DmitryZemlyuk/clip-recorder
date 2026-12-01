@@ -13,6 +13,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private let popover = NSPopover()
     private let selector = AreaSelector()
     private let frame = AreaFrame()
+    private let clicks = ClickOverlay()
     private let settings = SettingsWindowController()
     private var recorder: Recorder?
     private var timer: Timer?
@@ -254,6 +255,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         guard model.phase == .idle else { return }
         model.phase = .saving   // busy until the stream is up
         updateStatusItem()
+        if prefs.showCursor && prefs.showClicks {
+            clicks.show(on: screen)   // must exist before the window list is read
+        }
         do {
             let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
             guard let display = content.displays.first(where: { $0.displayID == displayID }) else {
@@ -268,7 +272,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 pointSize: area?.size ?? size,
                 backingScale: screen.backingScaleFactor,
                 showCursor: prefs.showCursor,
-                showClicks: prefs.showClicks,
+                includedWindows: content.windows.filter { $0.windowID == clicks.windowID },
                 systemAudio: prefs.systemAudio,
                 microphoneID: micID,
                 quality: prefs.quality,
@@ -294,6 +298,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 Task { @MainActor in self?.updateStatusItem() }
             }
         } catch {
+            clicks.hide()
             model.phase = .idle
             updateStatusItem()
             model.refresh()
@@ -307,6 +312,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         timer?.invalidate()
         timer = nil
         frame.hide()
+        clicks.hide()
         model.phase = .saving
         updateStatusItem()
         defer {
