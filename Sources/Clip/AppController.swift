@@ -279,17 +279,32 @@ final class AppController: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
         do {
             try await rec.stop()
-            let folder = prefs.folder
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let name = Naming.fileName(prefix: L("file.prefix"), date: Date())
-            let dst = Naming.uniqueURL(in: folder, name: name) { FileManager.default.fileExists(atPath: $0.path) }
-            try await Finalizer.finalize(src: rec.url, dst: dst)
-            model.setLast(dst)
-            if openTrim { self.openTrim(dst, autoTrim: true) }
         } catch {
-            try? FileManager.default.removeItem(at: rec.url)
             showAlert(L("error.save"), error.localizedDescription)
+            return
         }
+        let name = Naming.fileName(prefix: L("file.prefix"), date: Date())
+        // If the chosen folder can't be written (access denied, disk gone), fall back to Movies
+        // rather than lose the recording.
+        var folders = [prefs.folder]
+        if let movies = FileManager.default.urls(for: .moviesDirectory, in: .userDomainMask).first {
+            folders.append(movies.appendingPathComponent("Clip", isDirectory: true))
+        }
+        var lastError: Error?
+        for folder in folders {
+            do {
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                let dst = Naming.uniqueURL(in: folder, name: name) { FileManager.default.fileExists(atPath: $0.path) }
+                try await Finalizer.finalize(src: rec.url, dst: dst)
+                model.setLast(dst)
+                if openTrim { self.openTrim(dst, autoTrim: true) }
+                return
+            } catch {
+                lastError = error
+                if !FileManager.default.fileExists(atPath: rec.url.path) { break }
+            }
+        }
+        showAlert(L("error.save"), lastError?.localizedDescription ?? "")
     }
 
     private func openTrim(_ url: URL, autoTrim: Bool) {
