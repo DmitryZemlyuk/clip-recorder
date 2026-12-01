@@ -19,6 +19,7 @@ final class SettingsWindowController {
         model.refresh()
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
+        if let w = window { AppController.clearInitialFocus(w) }
     }
 }
 

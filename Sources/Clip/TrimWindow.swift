@@ -58,6 +58,12 @@ final class TrimWindowController: NSObject, NSWindowDelegate {
     func show() {
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
+        // Focus on the video (space plays it), not on the first button.
+        window.makeFirstResponder(playerView)
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.window.makeFirstResponder(self.playerView)
+        }
     }
 
     private func load() {

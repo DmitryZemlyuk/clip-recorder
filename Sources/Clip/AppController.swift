@@ -85,7 +85,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         model.loadLast()
         NSApp.activate(ignoringOtherApps: true)
         popover.show(relativeTo: b.bounds, of: b, preferredEdge: .minY)
-        popover.contentViewController?.view.window?.makeKey()
+        if let w = popover.contentViewController?.view.window {
+            w.makeKey()
+            Self.clearInitialFocus(w)
+        }
     }
 
     private func updateStatusItem() {
@@ -325,6 +328,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
         trimWindows.append(c)
         c.show()
+    }
+
+    /// No focus ring on the first control when a window opens; Tab still shows it.
+    static func clearInitialFocus(_ w: NSWindow) {
+        w.makeFirstResponder(nil)
+        DispatchQueue.main.async { w.makeFirstResponder(nil) }
     }
 
     // MARK: NSPopoverDelegate
