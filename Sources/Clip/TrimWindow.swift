@@ -17,7 +17,8 @@ final class TrimWindowController: NSObject, NSWindowDelegate {
     var onFileChanged: ((URL, URL?) -> Void)?
     var onClose: (() -> Void)?
 
-    init(url: URL, autoTrim: Bool) {
+    /// `announce`: message shown in a toast when the window opens (e.g. right after recording).
+    init(url: URL, autoTrim: Bool, announce: String? = nil) {
         self.url = url
         self.autoTrim = autoTrim
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 880, height: 600),
@@ -50,9 +51,17 @@ final class TrimWindowController: NSObject, NSWindowDelegate {
             bar.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             bar.bottomAnchor.constraint(equalTo: root.bottomAnchor)
         ])
+        let toast = NSHostingView(rootView: ToastView(state: state))
+        toast.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(toast)
+        NSLayoutConstraint.activate([
+            toast.centerXAnchor.constraint(equalTo: playerView.centerXAnchor),
+            toast.topAnchor.constraint(equalTo: playerView.topAnchor, constant: 14)
+        ])
         window.contentView = root
         load()
         window.center()
+        if let announce { state.show(announce) }
     }
 
     func show() {
@@ -135,6 +144,7 @@ final class TrimWindowController: NSObject, NSWindowDelegate {
                 self.url = result
                 self.onFileChanged?(src, result)
                 self.load()
+                self.state.show(replace ? L("toast.trimmed") : LF("toast.copy", result.lastPathComponent))
             } catch {
                 try? FileManager.default.removeItem(at: tmp)
                 guard let self else { return }
@@ -173,6 +183,44 @@ final class TrimState: ObservableObject {
     @Published var info = ""
     @Published var busy = false
     @Published var trimming = false
+    @Published var toast: String?
+    private var toastTask: Task<Void, Never>?
+
+    /// Shows a short confirmation over the video for a few seconds.
+    func show(_ message: String) {
+        toastTask?.cancel()
+        withAnimation(.spring(duration: 0.35)) { toast = message }
+        toastTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(3.5))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.3)) { self?.toast = nil }
+        }
+    }
+}
+
+private struct ToastView: View {
+    @ObservedObject var state: TrimState
+
+    var body: some View {
+        ZStack {
+            if let text = state.toast {
+                Label {
+                    Text(text).lineLimit(1).truncationMode(.middle)
+                } icon: {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                }
+                .font(.callout.weight(.medium))
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .glassCapsule()
+                .transition(.move(edge: .top).combined(with: .opacity))
+                .accessibilityAddTraits(.isStaticText)
+            }
+        }
+        .frame(maxWidth: 520)
+        .fixedSize()
+        .allowsHitTesting(false)
+    }
 }
 
 private struct TrimBar: View {

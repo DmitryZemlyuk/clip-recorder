@@ -3,10 +3,8 @@ import ClipKit
 
 struct PopoverActions {
     let record: () -> Void
-    let openSettings: () -> Void
     let openFolder: () -> Void
     let openLast: () -> Void
-    let quit: () -> Void
     let requestAccess: () -> Void
 }
 
@@ -20,6 +18,7 @@ struct PopoverView: View {
             header
             if !model.screenAccess { accessBanner }
             modes
+            modeHint
             options
             quality
             recordButton
@@ -30,23 +29,9 @@ struct PopoverView: View {
     }
 
     private var header: some View {
-        HStack {
-            Text(L("app.title")).font(.headline)
-            Spacer()
-            Menu {
-                Button(L("menu.settings"), action: actions.openSettings)
-                Button(L("menu.folder"), action: actions.openFolder)
-                Divider()
-                Button(L("menu.quit"), action: actions.quit)
-            } label: {
-                Image(systemName: "gearshape")
-            }
-            .menuStyle(.button)
-            .menuIndicator(.hidden)
-            .buttonStyle(.borderless)
-            .fixedSize()
-        }
-        .padding(.horizontal, 4)
+        Text(L("app.title"))
+            .font(.headline)
+            .padding(.horizontal, 4)
     }
 
     private var accessBanner: some View {
@@ -76,6 +61,15 @@ struct PopoverView: View {
                 prefs.mode = .screen
             }
         }
+    }
+
+    private var modeHint: some View {
+        Text(prefs.mode == .area ? L("mode.area.hint") : L("mode.screen.hint"))
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 4)
+            .padding(.top, -4)
     }
 
     private var options: some View {

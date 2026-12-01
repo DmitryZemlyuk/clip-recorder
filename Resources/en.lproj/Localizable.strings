@@ -21,7 +21,9 @@
 "mic.denied.text" = "The recording will go on without the microphone. Allow it in Privacy & Security → Microphone.";
 "mic.denied.title" = "No access to the microphone";
 "mode.area" = "Area";
+"mode.area.hint" = "After you press Record, select the area with the mouse.";
 "mode.screen" = "Whole screen";
+"mode.screen.hint" = "Records the screen with the pointer on it.";
 "ok" = "OK";
 "opt.clicks" = "Show clicks";
 "opt.cursor" = "Show pointer";
@@ -32,7 +34,8 @@
 "quality.high" = "High";
 "record" = "Record";
 "select.cancel" = "Cancel";
-"select.hint" = "Drag to select an area · Esc – cancel";
+"select.hint" = "Drag with the mouse to select the area to record · Esc – cancel";
+"select.hint.adjust" = "Drag the frame or its corners, or draw a new one · Return – record · Esc – cancel";
 "settings.access" = "Screen recording access";
 "settings.access.off" = "Not allowed";
 "settings.access.on" = "Allowed";
@@ -55,6 +58,9 @@
 "status.processing" = "Saving the recording…";
 "status.stop" = "Stop recording";
 "time.today" = "today %@";
+"toast.copy" = "Saved as a copy: %@";
+"toast.saved" = "Recording saved to %@";
+"toast.trimmed" = "Trimmed and saved";
 "trim.hint" = "Drag the yellow handles, then press Trim.";
 "trim.info" = "%@ · %@ · %@";
 "trim.replace" = "Replace the original";

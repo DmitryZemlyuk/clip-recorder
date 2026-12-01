@@ -91,10 +91,8 @@ private final class SelectionView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         NSColor.black.withAlphaComponent(0.4).setFill()
         bounds.fill()
-        guard let a = area, a.width > 0, a.height > 0 else {
-            drawHint()
-            return
-        }
+        defer { drawHint() }   // last, so the cleared area can't cut through it
+        guard let a = area, a.width > 0, a.height > 0 else { return }
         NSColor.clear.setFill()
         a.fill(using: .copy)
         NSColor.white.withAlphaComponent(0.06).setFill()
@@ -115,13 +113,16 @@ private final class SelectionView: NSView {
         drawPill(label, center: CGPoint(x: a.midX, y: a.midY))
     }
 
+    /// Instruction at the top of the screen (below the menu bar), always visible.
     private func drawHint() {
-        drawPill(L("select.hint"), center: CGPoint(x: bounds.midX, y: bounds.midY))
+        let hasArea = (area?.width ?? 0) >= 16 && (area?.height ?? 0) >= 16
+        let text = hasArea ? L("select.hint.adjust") : L("select.hint")
+        drawPill(text, center: CGPoint(x: bounds.midX, y: bounds.maxY - 70), size: 15)
     }
 
-    private func drawPill(_ text: String, center: CGPoint) {
+    private func drawPill(_ text: String, center: CGPoint, size: CGFloat = 13) {
         let attrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .medium),
+            .font: NSFont.monospacedDigitSystemFont(ofSize: size, weight: .medium),
             .foregroundColor: NSColor.white
         ]
         let size = (text as NSString).size(withAttributes: attrs)

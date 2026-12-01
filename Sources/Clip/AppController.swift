@@ -27,15 +27,14 @@ final class AppController: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         if let b = statusItem.button {
             b.target = self
             b.action = #selector(statusClicked)
+            b.sendAction(on: [.leftMouseUp, .rightMouseUp])
         }
         updateStatusItem()
 
         let host = NSHostingController(rootView: PopoverView(prefs: prefs, model: model, actions: PopoverActions(
             record: { [weak self] in self?.beginRecording() },
-            openSettings: { [weak self] in self?.openSettings() },
             openFolder: { [weak self] in self?.openFolder() },
             openLast: { [weak self] in self?.openLast() },
-            quit: { NSApp.terminate(nil) },
             requestAccess: { [weak self] in self?.requestScreenAccess() }
         )))
         host.sizingOptions = [.preferredContentSize]
@@ -63,6 +62,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     // MARK: Status item
 
     @objc private func statusClicked() {
+        if let e = NSApp.currentEvent,
+           e.type == .rightMouseUp || (e.type == .leftMouseUp && e.modifierFlags.contains(.control)) {
+            showStatusMenu()
+            return
+        }
         switch model.phase {
         case .recording:
             Task { await stopRecording(openTrim: prefs.openTrimAfter) }
@@ -74,6 +78,34 @@ final class AppController: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             togglePopover()
         }
     }
+
+    /// Right click: Settings, the folder and Quit, as in other menu bar apps.
+    private func showStatusMenu() {
+        popover.performClose(nil)
+        let menu = NSMenu()
+        if case .recording = model.phase {
+            menu.addItem(item(L("status.stop"), #selector(menuStop)))
+            menu.addItem(.separator())
+        }
+        menu.addItem(item(L("menu.folder"), #selector(menuFolder)))
+        menu.addItem(item(L("menu.settings"), #selector(menuSettings), key: ","))
+        menu.addItem(.separator())
+        menu.addItem(item(L("menu.quit"), #selector(menuQuit), key: "q"))
+        statusItem.menu = menu
+        statusItem.button?.performClick(nil)
+        statusItem.menu = nil
+    }
+
+    private func item(_ title: String, _ action: Selector, key: String = "") -> NSMenuItem {
+        let i = NSMenuItem(title: title, action: action, keyEquivalent: key)
+        i.target = self
+        return i
+    }
+
+    @objc private func menuStop() { Task { await stopRecording(openTrim: prefs.openTrimAfter) } }
+    @objc private func menuFolder() { openFolder() }
+    @objc private func menuSettings() { openSettings() }
+    @objc private func menuQuit() { NSApp.terminate(nil) }
 
     private func togglePopover() {
         if popover.isShown {
@@ -301,7 +333,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 let dst = Naming.uniqueURL(in: folder, name: name) { FileManager.default.fileExists(atPath: $0.path) }
                 try await Finalizer.finalize(src: rec.url, dst: dst)
                 model.setLast(dst)
-                if openTrim { self.openTrim(dst, autoTrim: true) }
+                if openTrim { self.openTrim(dst, autoTrim: true, announce: LF("toast.saved", FileManager.default.displayName(atPath: folder.path))) }
                 return
             } catch {
                 lastError = error
@@ -311,12 +343,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         showAlert(L("error.save"), lastError?.localizedDescription ?? "")
     }
 
-    private func openTrim(_ url: URL, autoTrim: Bool) {
+    private func openTrim(_ url: URL, autoTrim: Bool, announce: String? = nil) {
         if let existing = trimWindows.first(where: { $0.url == url }) {
             existing.show()
             return
         }
-        let c = TrimWindowController(url: url, autoTrim: autoTrim)
+        let c = TrimWindowController(url: url, autoTrim: autoTrim, announce: announce)
         c.onFileChanged = { [weak self] old, new in
             // Keep "last recording" pointing at the file that holds it now.
             guard let self, self.model.last?.url == old else { return }

@@ -32,7 +32,10 @@ S = {
 "mic.denied.title": ("No access to the microphone", "Нет доступа к микрофону", "Немає доступу до мікрофона"),
 "mic.denied.text": ("The recording will go on without the microphone. Allow it in Privacy & Security → Microphone.", "Запись пойдёт без микрофона. Разрешите доступ в «Конфиденциальность и безопасность» → «Микрофон».", "Запис піде без мікрофона. Дозвольте доступ у «Приватність і безпека» → «Мікрофон»."),
 
-"select.hint": ("Drag to select an area · Esc – cancel", "Выделите область мышью · Esc – отмена", "Виділіть область мишею · Esc – скасувати"),
+"select.hint": ("Drag with the mouse to select the area to record · Esc – cancel", "Выделите мышью область, которую нужно записать · Esc – отмена", "Виділіть мишею область, яку треба записати · Esc – скасувати"),
+"select.hint.adjust": ("Drag the frame or its corners, or draw a new one · Return – record · Esc – cancel", "Двигайте рамку, тяните за углы или выделите новую · Return – записать · Esc – отмена", "Рухайте рамку, тягніть за кути або виділіть нову · Return – записати · Esc – скасувати"),
+"mode.area.hint": ("After you press Record, select the area with the mouse.", "После нажатия «Записать» выделите область мышью.", "Після натискання «Записати» виділіть область мишею."),
+"mode.screen.hint": ("Records the screen with the pointer on it.", "Записывается экран, на котором сейчас курсор.", "Записується екран, на якому зараз курсор."),
 "select.cancel": ("Cancel", "Отмена", "Скасувати"),
 
 "error.title": ("Couldn't record", "Не удалось записать", "Не вдалося записати"),
@@ -45,6 +48,9 @@ S = {
 "file.prefix": ("Clip", "Запись", "Запис"),
 "file.trimmed": ("trimmed", "обрезано", "обрізано"),
 
+"toast.saved": ("Recording saved to %@", "Запись сохранена в «%@»", "Запис збережено в «%@»"),
+"toast.trimmed": ("Trimmed and saved", "Обрезано и сохранено", "Обрізано й збережено"),
+"toast.copy": ("Saved as a copy: %@", "Сохранено как копия: %@", "Збережено як копію: %@"),
 "trim.replace": ("Replace the original", "Заменить оригинал", "Замінити оригінал"),
 "trim.trash": ("Move to Trash", "В корзину", "У кошик"),
 "trim.reveal": ("Show in Finder", "Показать в Finder", "Показати у Finder"),
