@@ -51,12 +51,15 @@ final class TrimWindowController: NSObject, NSWindowDelegate {
             bar.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             bar.bottomAnchor.constraint(equalTo: root.bottomAnchor)
         ])
-        let toast = NSHostingView(rootView: ToastView(state: state))
+        // Fixed full-width strip, so the toast is centred from its first frame and never re-lays out.
+        let toast = PassThroughHostingView(rootView: ToastView(state: state))
         toast.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(toast)
         NSLayoutConstraint.activate([
-            toast.centerXAnchor.constraint(equalTo: playerView.centerXAnchor),
-            toast.topAnchor.constraint(equalTo: playerView.topAnchor, constant: 14)
+            toast.leadingAnchor.constraint(equalTo: playerView.leadingAnchor, constant: 16),
+            toast.trailingAnchor.constraint(equalTo: playerView.trailingAnchor, constant: -16),
+            toast.topAnchor.constraint(equalTo: playerView.topAnchor, constant: 14),
+            toast.heightAnchor.constraint(equalToConstant: 44)
         ])
         window.contentView = root
         load()
@@ -202,7 +205,7 @@ private struct ToastView: View {
     @ObservedObject var state: TrimState
 
     var body: some View {
-        ZStack {
+        ZStack(alignment: .top) {
             if let text = state.toast {
                 Label {
                     Text(text).lineLimit(1).truncationMode(.middle)
@@ -217,10 +220,14 @@ private struct ToastView: View {
                 .accessibilityAddTraits(.isStaticText)
             }
         }
-        .frame(maxWidth: 520)
-        .fixedSize()
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .allowsHitTesting(false)
     }
+}
+
+/// Lets clicks through to the video underneath.
+private final class PassThroughHostingView<Content: View>: NSHostingView<Content> {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
 private struct TrimBar: View {
