@@ -155,7 +155,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     private func requestScreenAccess() {
         // The first request shows the system prompt; afterwards only Settings can change it.
-        if !CGRequestScreenCaptureAccess() {
+        let asked = UserDefaults.standard.bool(forKey: "askedScreenAccess")
+        UserDefaults.standard.set(true, forKey: "askedScreenAccess")
+        if !CGRequestScreenCaptureAccess() && asked {
             SystemSettings.openScreenRecording()
         }
         model.refresh()
@@ -218,7 +220,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         model.phase = .saving   // busy until the stream is up
         updateStatusItem()
         do {
-            let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+            let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
             guard let display = content.displays.first(where: { $0.displayID == displayID }) else {
                 throw NSError(domain: "Clip", code: 1, userInfo: [NSLocalizedDescriptionKey: L("error.nodisplay")])
             }
@@ -301,8 +303,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             guard let self, self.model.last?.url == old else { return }
             self.model.setLast(new)
         }
-        c.onClose = { [weak self, weak c] in
-            self?.trimWindows.removeAll { $0 === c }
+        let id = ObjectIdentifier(c)
+        c.onClose = { [weak self] in
+            // Release the controller after AppKit is done with its window.
+            DispatchQueue.main.async { self?.trimWindows.removeAll { ObjectIdentifier($0) == id } }
         }
         trimWindows.append(c)
         c.show()
