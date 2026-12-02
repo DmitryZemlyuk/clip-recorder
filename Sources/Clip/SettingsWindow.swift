@@ -9,6 +9,7 @@ final class SettingsWindowController {
     func show(model: AppModel) {
         if window == nil {
             let host = NSHostingController(rootView: SettingsView(prefs: Prefs.shared, model: model))
+            host.sizingOptions = [.preferredContentSize]   // grow when an error line appears under a shortcut
             let w = NSWindow(contentViewController: host)
             w.title = L("settings.title")
             w.styleMask = [.titled, .closable]

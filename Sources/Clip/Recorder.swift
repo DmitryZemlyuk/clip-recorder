@@ -285,11 +285,23 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
 
     private static func shifted(_ sb: CMSampleBuffer, by offset: CMTime) -> CMSampleBuffer? {
         var count: CMItemCount = 0
-        CMSampleBufferGetSampleTimingInfoArray(sb, entryCount: 0, arrayToFill: nil, entriesNeededOut: &count)
-        guard count > 0 else { return nil }
-        var timings = [CMSampleTimingInfo](repeating: CMSampleTimingInfo(), count: count)
-        guard CMSampleBufferGetSampleTimingInfoArray(sb, entryCount: count, arrayToFill: &timings,
-                                                     entriesNeededOut: &count) == noErr else { return nil }
+        var timings: [CMSampleTimingInfo] = []
+        if CMSampleBufferGetSampleTimingInfoArray(sb, entryCount: 0, arrayToFill: nil, entriesNeededOut: &count) == noErr,
+           count > 0 {
+            timings = [CMSampleTimingInfo](repeating: CMSampleTimingInfo(), count: count)
+            if CMSampleBufferGetSampleTimingInfoArray(sb, entryCount: count, arrayToFill: &timings,
+                                                      entriesNeededOut: &count) != noErr {
+                timings = []
+            }
+        }
+        // Some audio buffers carry no per-sample timing: use the buffer's own start and length,
+        // otherwise everything after a pause would be silent.
+        if timings.isEmpty {
+            guard sb.presentationTimeStamp.isValid else { return nil }
+            timings = [CMSampleTimingInfo(duration: sb.duration, presentationTimeStamp: sb.presentationTimeStamp,
+                                          decodeTimeStamp: .invalid)]
+            count = 1
+        }
         for i in timings.indices {
             timings[i].presentationTimeStamp = CMTimeSubtract(timings[i].presentationTimeStamp, offset)
             if timings[i].decodeTimeStamp.isValid {
