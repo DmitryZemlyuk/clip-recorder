@@ -453,9 +453,7 @@ private struct TrimStrip: View {
                 }
                 onRangeEdited(edge)
             })
-            .onHover { inside in
-                if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
-            }
+            .pointerStyle(.columnResize)
             .accessibilityLabel(edge == .start ? L("trim.start.handle") : L("trim.end.handle"))
     }
 
