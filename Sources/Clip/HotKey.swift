@@ -149,8 +149,24 @@ final class HotKeyCenter: ObservableObject {
         return .ok
     }
 
+    /// System shortcuts (Spotlight, screenshots, Mission Control…) that are switched on.
+    private func isSystemShortcut(_ s: Shortcut) -> Bool {
+        var list: Unmanaged<CFArray>?
+        guard CopySymbolicHotKeys(&list) == noErr, let arr = list?.takeRetainedValue() as? [[String: Any]] else {
+            return false
+        }
+        let relevant = cmdKey | optionKey | shiftKey | controlKey
+        return arr.contains { d in
+            guard (d[kHISymbolicHotKeyEnabled as String] as? Bool) == true,
+                  let code = d[kHISymbolicHotKeyCode as String] as? Int,
+                  let mods = d[kHISymbolicHotKeyModifiers as String] as? Int else { return false }
+            return code == s.keyCode && (mods & relevant) == (s.modifiers & relevant)
+        }
+    }
+
     /// Tries the combination once to see whether another app already owns it.
     private func canRegister(_ s: Shortcut) -> Bool {
+        if isSystemShortcut(s) { return false }
         var ref: EventHotKeyRef?
         let id = EventHotKeyID(signature: OSType(0x434C_5054), id: 99) // "CLPT"
         let status = RegisterEventHotKey(UInt32(s.keyCode), UInt32(s.modifiers), id, GetApplicationEventTarget(), 0, &ref)

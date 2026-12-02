@@ -21,6 +21,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private let hotKeys = HotKeyCenter.shared
     /// Mode of the recording in progress.
     private var recordingMode: CaptureMode = .area
+    /// The recorded window in window mode, to notice when it's closed.
+    private var recordingWindowID: CGWindowID?
     private var trimWindows: [TrimWindowController] = []
 
     // MARK: Launch
@@ -386,13 +388,14 @@ final class AppController: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             try await rec.start(config)
             recorder = rec
             recordingMode = mode
+            recordingWindowID = window?.id
             if let area {
                 frame.show(area.offsetBy(dx: screen.frame.minX, dy: screen.frame.minY))
             }
             model.phase = .recording(since: Date())
             updateStatusItem()
             timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-                Task { @MainActor in self?.updateStatusItem() }
+                Task { @MainActor in self?.tick() }
             }
         } catch {
             clicks.hide()
@@ -403,9 +406,24 @@ final class AppController: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
     }
 
+    private func tick() {
+        updateStatusItem()
+        // The recorded window was closed: stop and save.
+        if let id = recordingWindowID, recorder != nil, !Self.windowExists(id) {
+            recordingWindowID = nil
+            Task { await stopRecording(openTrim: prefs.openTrimAfter) }
+        }
+    }
+
+    private static func windowExists(_ id: CGWindowID) -> Bool {
+        let list = CGWindowListCopyWindowInfo([.optionIncludingWindow], id) as? [[String: Any]] ?? []
+        return !list.isEmpty
+    }
+
     private func stopRecording(openTrim: Bool) async {
         guard let rec = recorder else { return }
         recorder = nil
+        recordingWindowID = nil
         timer?.invalidate()
         timer = nil
         frame.hide()
