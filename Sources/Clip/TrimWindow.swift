@@ -36,6 +36,7 @@ final class TrimWindowController: NSObject, NSWindowDelegate {
             state: state,
             onSeek: { [weak self] t in self?.seek(to: t) },
             onRangeEdited: { [weak self] edge in self?.rangeEdited(edge) },
+            onMuted: { [weak self] m in self?.playerView.player?.isMuted = m },
             onTrash: { [weak self] in self?.trash() },
             onReveal: { [weak self] in self?.reveal() },
             onSave: { [weak self] in self?.save() }))
@@ -294,6 +295,7 @@ private struct TrimPanel: View {
     @ObservedObject var prefs = Prefs.shared
     let onSeek: (Double) -> Void
     let onRangeEdited: (TrimEdge) -> Void
+    let onMuted: (Bool) -> Void
     let onTrash: () -> Void
     let onReveal: () -> Void
     let onSave: () -> Void
@@ -303,6 +305,7 @@ private struct TrimPanel: View {
             TrimStrip(state: state, onSeek: onSeek, onRangeEdited: onRangeEdited)
                 .frame(height: 52)
                 .disabled(state.busy || !state.loaded)
+                .allowsHitTesting(!state.busy && state.loaded)
             HStack {
                 Text(Format.precise(0))
                 Spacer()
@@ -358,6 +361,7 @@ private struct TrimPanel: View {
         .padding(.horizontal, 16)
         .padding(.top, 12)
         .padding(.bottom, 12)
+        .onChange(of: state.muted) { _, m in onMuted(m) }
     }
 
     private var infoText: Text {
@@ -380,6 +384,8 @@ private struct TrimStrip: View {
     let onSeek: (Double) -> Void
     let onRangeEdited: (TrimEdge) -> Void
     private let handle: CGFloat = 12
+    /// Value of the dragged edge when the drag began, so the grip doesn't jump under the pointer.
+    @State private var dragBase: Double?
 
     var body: some View {
         GeometryReader { geo in
@@ -427,11 +433,11 @@ private struct TrimStrip: View {
                 grip(edge: .start, width: w, height: h)
                     .offset(x: min(xs, w - handle * 2))
                 grip(edge: .end, width: w, height: h)
-                    .offset(x: max(handle, xe - handle) )
+                    .offset(x: max(min(xs, w - handle * 2) + handle, xe - handle))
             }
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .local).onChanged { v in
-                onSeek(time(v.location.x, w))
+                onSeek(min(max(time(v.location.x, w), state.start), state.end))
             })
             .coordinateSpace(name: "strip")
         }
@@ -446,13 +452,15 @@ private struct TrimStrip: View {
             .overlay(Capsule().fill(Color.black.opacity(0.45)).frame(width: 2, height: h * 0.4))
             .contentShape(Rectangle().inset(by: -6))
             .highPriorityGesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("strip")).onChanged { v in
-                let t = time(v.location.x, w)
+                let base = dragBase ?? (edge == .start ? state.start : state.end)
+                if dragBase == nil { dragBase = base }
+                let t = base + Double(v.translation.width / w) * state.duration
                 switch edge {
                 case .start: state.start = min(max(0, t), max(0, state.end - TrimState.minLength))
                 case .end: state.end = max(min(state.duration, t), min(state.duration, state.start + TrimState.minLength))
                 }
                 onRangeEdited(edge)
-            })
+            }.onEnded { _ in dragBase = nil })
             .pointerStyle(.columnResize)
             .accessibilityLabel(edge == .start ? L("trim.start.handle") : L("trim.end.handle"))
     }
