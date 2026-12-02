@@ -6,7 +6,7 @@ A small screen recorder for the macOS menu bar.
 - **Pause** and resume; the parts are joined into one video.
 - Turn the **pointer** (optionally with **click highlights**), **system sound** and **microphone** on or off. System sound and the microphone are mixed into one audio track.
 - Small **MP4** files: HEVC by default (H.264 in Settings). "Compact" records at 30 fps and 1× resolution, "High" at 60 fps and full Retina resolution. A still screen costs almost nothing, because only changed frames are recorded.
-- **Trim** right after recording, or **remove the sound** (a short note confirms each save) with the system trimming bar (the one QuickTime uses). Trimming copies the video without re-encoding, so it's fast and keeps the quality.
+- **Trim** right after recording on a strip with frames, with the length and approximate size of the result; tick **No sound** to drop the audio. One Save button, a short note confirms each save with the system trimming bar (the one QuickTime uses). Trimming copies the video without re-encoding, so it's fast and keeps the quality.
 - **Shortcuts** work from anywhere and can be changed in Settings: ⌥⇧⌘R starts and stops, ⌥⇧⌘P pauses; separate shortcuts for area, window and whole screen are optional. While recording, the menu bar shows a red timer (grey when paused); click it to stop.
 - Recordings go to the Desktop (you can change the folder in Settings). Right-click the menu bar icon for Settings, the recordings folder and Quit.
 - Interface in English, Ukrainian and Russian.

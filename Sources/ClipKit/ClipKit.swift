@@ -152,4 +152,22 @@ public enum Format {
         let h = s / 3600, m = (s % 3600) / 60, sec = s % 60
         return h > 0 ? String(format: "%d:%02d:%02d", h, m, sec) : String(format: "%d:%02d", m, sec)
     }
+
+    /// With tenths, for trim edges: 4.04 → "0:04.0", 75.25 → "1:15.2".
+    public static func precise(_ seconds: Double) -> String {
+        let tenths = max(0, Int((seconds * 10).rounded(.down)))
+        let m = tenths / 600, s = (tenths % 600) / 10, t = tenths % 10
+        return String(format: "%d:%02d.%d", m, s, t)
+    }
+
+    /// Length of a piece: under a minute as "3,4 s" in the user's locale, otherwise like `duration`.
+    public static func seconds(_ seconds: Double, unit: String, locale: Locale = .current) -> String {
+        guard seconds < 60 else { return duration(seconds) }
+        let f = NumberFormatter()
+        f.locale = locale
+        f.minimumFractionDigits = 1
+        f.maximumFractionDigits = 1
+        let n = f.string(from: NSNumber(value: max(0, seconds))) ?? String(format: "%.1f", seconds)
+        return "\(n) \(unit)"
+    }
 }

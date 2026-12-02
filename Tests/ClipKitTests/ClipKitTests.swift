@@ -81,6 +81,15 @@ final class ClipKitTests: XCTestCase {
         XCTAssertEqual(c.offset, 15)
     }
 
+    func testPreciseAndSeconds() {
+        XCTAssertEqual(Format.precise(4.04), "0:04.0")
+        XCTAssertEqual(Format.precise(75.25), "1:15.2")
+        XCTAssertEqual(Format.precise(-3), "0:00.0")
+        XCTAssertEqual(Format.seconds(3.44, unit: "s", locale: Locale(identifier: "en_US")), "3.4 s")
+        XCTAssertEqual(Format.seconds(3.44, unit: "с", locale: Locale(identifier: "ru_RU")), "3,4 с")
+        XCTAssertEqual(Format.seconds(75, unit: "s"), "1:15")
+    }
+
     func testDuration() {
         XCTAssertEqual(Format.duration(42.9), "0:42")
         XCTAssertEqual(Format.duration(3723), "1:02:03")

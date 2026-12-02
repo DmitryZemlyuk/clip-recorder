@@ -252,7 +252,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private func openLast() {
         popover.performClose(nil)
         guard let url = model.last?.url else { return }
-        openTrim(url, autoTrim: false)
+        openTrim(url)
     }
 
     private func requestScreenAccess() {
@@ -454,7 +454,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 let dst = Naming.uniqueURL(in: folder, name: name) { FileManager.default.fileExists(atPath: $0.path) }
                 try await Finalizer.finalize(src: rec.url, dst: dst)
                 model.setLast(dst)
-                if openTrim { self.openTrim(dst, autoTrim: true, announce: LF("toast.saved", FileManager.default.displayName(atPath: folder.path))) }
+                if openTrim { self.openTrim(dst, announce: LF("toast.saved", FileManager.default.displayName(atPath: folder.path))) }
                 return
             } catch {
                 lastError = error
@@ -464,12 +464,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         showAlert(L("error.save"), lastError?.localizedDescription ?? "")
     }
 
-    private func openTrim(_ url: URL, autoTrim: Bool, announce: String? = nil) {
+    private func openTrim(_ url: URL, announce: String? = nil) {
         if let existing = trimWindows.first(where: { $0.url == url }) {
             existing.show()
             return
         }
-        let c = TrimWindowController(url: url, autoTrim: autoTrim, announce: announce)
+        let c = TrimWindowController(url: url, announce: announce)
         c.onFileChanged = { [weak self] old, new in
             // Keep "last recording" pointing at the file that holds it now.
             guard let self, self.model.last?.url == old else { return }

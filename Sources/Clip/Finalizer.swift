@@ -96,16 +96,23 @@ enum Finalizer {
         if writer.status != .completed { throw RecorderError.writer(writer.error) }
     }
 
-    /// Copies `src` to `dst` with the video only, without re-encoding.
-    static func removeAudio(src: URL, dst: URL) async throws {
+    /// Saves `range` of `src` (nil = all of it), with or without the sound, without re-encoding.
+    static func export(src: URL, range: CMTimeRange?, keepAudio: Bool, dst: URL) async throws {
         let asset = AVURLAsset(url: src)
+        if keepAudio, let range {
+            try await trim(src: src, range: range, dst: dst)
+            return
+        }
+        // Video only (optionally cut): build a composition from the video tracks.
         let comp = AVMutableComposition()
         for track in try await asset.loadTracks(withMediaType: .video) {
             guard let t = comp.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else {
                 throw RecorderError.writer(nil)
             }
-            let range = try await track.load(.timeRange)
-            try t.insertTimeRange(range, of: track, at: range.start)
+            let full = try await track.load(.timeRange)
+            let part = range.map { full.intersection($0) } ?? full
+            guard CMTimeCompare(part.duration, .zero) > 0 else { continue }
+            try t.insertTimeRange(part, of: track, at: range == nil ? part.start : .zero)
             t.preferredTransform = try await track.load(.preferredTransform)
         }
         guard let session = AVAssetExportSession(asset: comp, presetName: AVAssetExportPresetPassthrough) else {
