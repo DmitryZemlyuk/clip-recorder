@@ -63,6 +63,24 @@ final class ClipKitTests: XCTestCase {
         XCTAssertEqual(u.lastPathComponent, "a 3.mp4")
     }
 
+    func testPauseClock() {
+        var c = PauseClock()
+        XCTAssertEqual(c.adjusted(10), 10)
+        c.pause(at: 10)
+        XCTAssertTrue(c.isPaused)
+        XCTAssertEqual(c.end(at: 25), 10)
+        c.pause(at: 12)              // second pause call is ignored
+        c.resume(at: 15)
+        XCTAssertFalse(c.isPaused)
+        XCTAssertEqual(c.adjusted(16), 11)
+        c.pause(at: 20)
+        c.resume(at: 30)
+        XCTAssertEqual(c.adjusted(31), 16)
+        XCTAssertEqual(c.end(at: 40), 25)
+        c.resume(at: 50)             // resume without pause changes nothing
+        XCTAssertEqual(c.offset, 15)
+    }
+
     func testDuration() {
         XCTAssertEqual(Format.duration(42.9), "0:42")
         XCTAssertEqual(Format.duration(3723), "1:02:03")

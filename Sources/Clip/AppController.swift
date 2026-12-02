@@ -12,12 +12,15 @@ final class AppController: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var statusItem: NSStatusItem!
     private let popover = NSPopover()
     private let selector = AreaSelector()
+    private let picker = WindowPicker()
     private let frame = AreaFrame()
     private let clicks = ClickOverlay()
     private let settings = SettingsWindowController()
     private var recorder: Recorder?
     private var timer: Timer?
-    private var hotKey: HotKey?
+    private let hotKeys = HotKeyCenter.shared
+    /// Mode of the recording in progress.
+    private var recordingMode: CaptureMode = .area
     private var trimWindows: [TrimWindowController] = []
 
     // MARK: Launch
@@ -33,7 +36,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         updateStatusItem()
 
         let host = NSHostingController(rootView: PopoverView(prefs: prefs, model: model, actions: PopoverActions(
-            record: { [weak self] in self?.beginRecording() },
+            record: { [weak self] in self?.beginRecording(mode: nil) },
             openFolder: { [weak self] in self?.openFolder() },
             openLast: { [weak self] in self?.openLast() },
             requestAccess: { [weak self] in self?.requestScreenAccess() }
@@ -44,9 +47,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         popover.animates = true
         popover.delegate = self
 
-        hotKey = HotKey(keyCode: kVK_ANSI_R, modifiers: cmdKey | optionKey | shiftKey) { [weak self] in
-            self?.toggleFromShortcut()
-        }
+        hotKeys.handler = { [weak self] action in self?.handleHotKey(action) }
+        hotKeys.start()
         model.refresh()
         model.loadLast()
     }
@@ -69,10 +71,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             return
         }
         switch model.phase {
-        case .recording:
+        case .recording, .paused:
             Task { await stopRecording(openTrim: prefs.openTrimAfter) }
         case .selecting:
-            selector.cancel()
+            cancelSelection()
         case .saving:
             break
         case .idle:
@@ -80,13 +82,26 @@ final class AppController: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
     }
 
+    private func cancelSelection() {
+        selector.cancel()
+        picker.cancel()
+    }
+
     /// Right click: Settings, the folder and Quit, as in other menu bar apps.
     private func showStatusMenu() {
         popover.performClose(nil)
         let menu = NSMenu()
-        if case .recording = model.phase {
-            menu.addItem(item(L("status.stop"), #selector(menuStop)))
+        switch model.phase {
+        case .recording:
+            menu.addItem(item(L("menu.pause"), #selector(menuPause), shortcut: hotKeys.shortcuts[.pause]))
+            menu.addItem(item(L("status.stop"), #selector(menuStop), shortcut: hotKeys.shortcuts[.toggle]))
             menu.addItem(.separator())
+        case .paused:
+            menu.addItem(item(L("menu.resume"), #selector(menuPause), shortcut: hotKeys.shortcuts[.pause]))
+            menu.addItem(item(L("status.stop"), #selector(menuStop), shortcut: hotKeys.shortcuts[.toggle]))
+            menu.addItem(.separator())
+        default:
+            break
         }
         menu.addItem(item(L("menu.folder"), #selector(menuFolder)))
         menu.addItem(item(L("menu.settings"), #selector(menuSettings), key: ","))
@@ -97,11 +112,23 @@ final class AppController: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         statusItem.menu = nil
     }
 
-    private func item(_ title: String, _ action: Selector, key: String = "") -> NSMenuItem {
+    private func item(_ title: String, _ action: Selector, key: String = "", shortcut: Shortcut? = nil) -> NSMenuItem {
         let i = NSMenuItem(title: title, action: action, keyEquivalent: key)
         i.target = self
+        // Show the global shortcut next to the item (letters and digits; other keys are left out).
+        if let shortcut, let ch = shortcut.label.last, ch.isLetter || ch.isNumber, ch.isASCII {
+            i.keyEquivalent = String(ch).lowercased()
+            var m: NSEvent.ModifierFlags = []
+            if shortcut.modifiers & cmdKey != 0 { m.insert(.command) }
+            if shortcut.modifiers & optionKey != 0 { m.insert(.option) }
+            if shortcut.modifiers & shiftKey != 0 { m.insert(.shift) }
+            if shortcut.modifiers & controlKey != 0 { m.insert(.control) }
+            i.keyEquivalentModifierMask = m
+        }
         return i
     }
+
+    @objc private func menuPause() { togglePause() }
 
     @objc private func menuStop() { Task { await stopRecording(openTrim: prefs.openTrimAfter) } }
     @objc private func menuFolder() { openFolder() }
@@ -128,8 +155,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         guard let b = statusItem.button else { return }
         switch model.phase {
         case .recording(let since):
-            b.image = Self.badge(Format.duration(Date().timeIntervalSince(since)))
+            b.image = Self.badge(Format.duration(Date().timeIntervalSince(since)), paused: false)
             b.toolTip = L("status.stop")
+        case .paused(let elapsed):
+            b.image = Self.badge(Format.duration(elapsed), paused: true)
+            b.toolTip = L("status.paused")
         case .saving:
             b.image = NSImage(systemSymbolName: "hourglass", accessibilityDescription: L("status.processing"))
             b.image?.isTemplate = true
@@ -141,35 +171,69 @@ final class AppController: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
     }
 
-    /// Red capsule with a dot and the elapsed time.
-    private static func badge(_ text: String) -> NSImage {
+    /// Capsule with the elapsed time: red with a dot while recording, grey with ❚❚ when paused.
+    private static func badge(_ text: String, paused: Bool) -> NSImage {
         let font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold)
         let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.white]
         let ts = (text as NSString).size(withAttributes: attrs)
         let h: CGFloat = 18, dot: CGFloat = 7
         let w = ceil(ts.width) + dot + 22
         let img = NSImage(size: NSSize(width: w, height: h), flipped: false) { r in
-            NSColor.systemRed.setFill()
+            (paused ? NSColor.systemGray : NSColor.systemRed).setFill()
             NSBezierPath(roundedRect: r, xRadius: h / 2, yRadius: h / 2).fill()
             NSColor.white.setFill()
-            NSBezierPath(ovalIn: NSRect(x: 8, y: (h - dot) / 2, width: dot, height: dot)).fill()
+            if paused {
+                let barH: CGFloat = 8, y = (h - barH) / 2
+                NSBezierPath(roundedRect: NSRect(x: 8, y: y, width: 2.5, height: barH), xRadius: 1, yRadius: 1).fill()
+                NSBezierPath(roundedRect: NSRect(x: 12.5, y: y, width: 2.5, height: barH), xRadius: 1, yRadius: 1).fill()
+            } else {
+                NSBezierPath(ovalIn: NSRect(x: 8, y: (h - dot) / 2, width: dot, height: dot)).fill()
+            }
             (text as NSString).draw(at: NSPoint(x: 8 + dot + 5, y: (h - ts.height) / 2), withAttributes: attrs)
             return true
         }
         img.isTemplate = false
-        img.accessibilityDescription = L("status.stop")
+        img.accessibilityDescription = paused ? L("status.paused") : L("status.stop")
         return img
     }
 
     // MARK: Actions
 
-    private func toggleFromShortcut() {
-        switch model.phase {
-        case .recording: Task { await stopRecording(openTrim: prefs.openTrimAfter) }
-        case .selecting: selector.cancel()
-        case .saving: break
-        case .idle: beginRecording()
+    /// Start/stop and the per-mode keys stop a running recording; Pause only pauses or resumes.
+    private func handleHotKey(_ action: HotKeyAction) {
+        if action == .pause {
+            togglePause()
+            return
         }
+        switch model.phase {
+        case .recording, .paused: Task { await stopRecording(openTrim: prefs.openTrimAfter) }
+        case .selecting: cancelSelection()
+        case .saving: break
+        case .idle:
+            switch action {
+            case .area: beginRecording(mode: .area)
+            case .window: beginRecording(mode: .window)
+            case .screen: beginRecording(mode: .screen)
+            default: beginRecording(mode: nil)
+            }
+        }
+    }
+
+    private func togglePause() {
+        guard let rec = recorder else { return }
+        switch model.phase {
+        case .recording(let since):
+            rec.pause()
+            model.phase = .paused(elapsed: Date().timeIntervalSince(since))
+            frame.setPaused(true)
+        case .paused(let elapsed):
+            rec.resume()
+            model.phase = .recording(since: Date().addingTimeInterval(-elapsed))
+            frame.setPaused(false)
+        default:
+            return
+        }
+        updateStatusItem()
     }
 
     private func openSettings() {
@@ -201,7 +265,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     // MARK: Recording
 
-    private func beginRecording() {
+    /// `mode` nil = the mode chosen in the popover.
+    private func beginRecording(mode: CaptureMode?) {
         guard model.phase == .idle else { return }
         popover.performClose(nil)
         model.refresh()
@@ -210,10 +275,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             if !model.screenAccess { togglePopover() }
             return
         }
-        Task { await prepareAndStart() }
+        let m = mode ?? prefs.mode
+        Task { await prepareAndStart(mode: m) }
     }
 
-    private func prepareAndStart() async {
+    private func prepareAndStart(mode: CaptureMode) async {
         var micID: String? = nil
         if prefs.microphone {
             if await Self.microphoneAllowed() {
@@ -227,7 +293,17 @@ final class AppController: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             showAlert(L("error.title"), L("error.nodisplay"))
             return
         }
-        if prefs.mode == .area {
+        let mic = micID
+        switch mode {
+        case .window:
+            model.phase = .selecting
+            picker.run { [weak self] picked in
+                guard let self else { return }
+                self.model.phase = .idle
+                guard let picked else { return }
+                Task { await self.start(mode: .window, screen: screen, area: nil, window: picked, micID: mic) }
+            }
+        case .area:
             model.phase = .selecting
             let bounds = CGRect(origin: .zero, size: screen.frame.size)
             let initial = Geometry.usable(prefs.lastArea(for: displayID), in: bounds)
@@ -236,10 +312,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 self.model.phase = .idle
                 guard let rect else { return }
                 self.prefs.setLastArea(rect, for: displayID)
-                Task { await self.start(screen: screen, displayID: displayID, area: rect, micID: micID) }
+                Task { await self.start(mode: .area, screen: screen, area: rect, window: nil, micID: mic) }
             }
-        } else {
-            await start(screen: screen, displayID: displayID, area: nil, micID: micID)
+        case .screen:
+            await start(mode: .screen, screen: screen, area: nil, window: nil, micID: mic)
         }
     }
 
@@ -251,25 +327,44 @@ final class AppController: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
     }
 
-    private func start(screen: NSScreen, displayID: CGDirectDisplayID, area: CGRect?, micID: String?) async {
+    private func start(mode: CaptureMode, screen pointerScreen: NSScreen, area: CGRect?,
+                       window: PickableWindow?, micID: String?) async {
         guard model.phase == .idle else { return }
         model.phase = .saving   // busy until the stream is up
         updateStatusItem()
-        if prefs.showCursor && prefs.showClicks {
+        // In window mode the screen is the one holding most of the window.
+        var screen = pointerScreen
+        if let window {
+            let best = NSScreen.screens.max { a, b in
+                a.frame.intersection(window.frame).area < b.frame.intersection(window.frame).area
+            }
+            if let best { screen = best }
+        }
+        // Clicks are drawn in an overlay window; a window recording shows only the chosen window.
+        if prefs.showCursor && prefs.showClicks && mode != .window {
             clicks.show(on: screen)   // must exist before the window list is read
         }
         do {
             let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
-            guard let display = content.displays.first(where: { $0.displayID == displayID }) else {
+            guard let displayID = screen.displayID,
+                  let display = content.displays.first(where: { $0.displayID == displayID }) else {
                 throw NSError(domain: "Clip", code: 1, userInfo: [NSLocalizedDescriptionKey: L("error.nodisplay")])
+            }
+            var scWindow: SCWindow?
+            if let window {
+                scWindow = content.windows.first { $0.windowID == window.id }
+                if scWindow == nil {
+                    throw NSError(domain: "Clip", code: 2, userInfo: [NSLocalizedDescriptionKey: L("error.nowindow")])
+                }
             }
             let me = content.applications.filter { $0.processID == ProcessInfo.processInfo.processIdentifier }
             let size = screen.frame.size
             let config = RecordingConfig(
                 display: display,
+                window: scWindow,
                 excludedApps: me,
                 sourceRect: area.map { Geometry.sourceRect(fromLocal: $0, screenHeight: size.height) },
-                pointSize: area?.size ?? size,
+                pointSize: scWindow?.frame.size ?? area?.size ?? size,
                 backingScale: screen.backingScaleFactor,
                 showCursor: prefs.showCursor,
                 includedWindows: content.windows.filter { $0.windowID == clicks.windowID },
@@ -282,13 +377,15 @@ final class AppController: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             let rec = Recorder(url: tmp)
             rec.onStop = { [weak self] error in
                 guard let self, self.recorder === rec else { return }
+                let quiet = self.recordingMode == .window   // the window was closed: just save
                 Task {
                     await self.stopRecording(openTrim: self.prefs.openTrimAfter)
-                    showAlert(L("error.title"), error.localizedDescription)
+                    if !quiet { showAlert(L("error.title"), error.localizedDescription) }
                 }
             }
             try await rec.start(config)
             recorder = rec
+            recordingMode = mode
             if let area {
                 frame.show(area.offsetBy(dx: screen.frame.minX, dy: screen.frame.minY))
             }

@@ -53,6 +53,10 @@ enum SystemSettings {
     }
 }
 
+extension CGRect {
+    var area: CGFloat { isNull || isEmpty ? 0 : width * height }
+}
+
 extension NSScreen {
     var displayID: CGDirectDisplayID? {
         (deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
@@ -164,7 +168,16 @@ enum Phase: Equatable {
     case idle
     case selecting
     case recording(since: Date)
+    /// Paused after `elapsed` seconds of recording.
+    case paused(elapsed: TimeInterval)
     case saving
+
+    var isCapturing: Bool {
+        switch self {
+        case .recording, .paused: return true
+        default: return false
+        }
+    }
 }
 
 @MainActor

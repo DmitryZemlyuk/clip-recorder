@@ -255,17 +255,25 @@ final class AreaFrame {
         window = w
     }
 
+    /// Grey dashes while the recording is paused.
+    func setPaused(_ paused: Bool) {
+        guard let v = window?.contentView as? FrameView else { return }
+        v.paused = paused
+        v.needsDisplay = true
+    }
+
     func hide() {
         window?.orderOut(nil)
         window = nil
     }
 
     private final class FrameView: NSView {
+        var paused = false
         override func draw(_ dirtyRect: NSRect) {
             let p = NSBezierPath(rect: bounds.insetBy(dx: 1, dy: 1))
             p.lineWidth = 2
             p.setLineDash([6, 4], count: 2, phase: 0)
-            NSColor.systemRed.withAlphaComponent(0.85).setStroke()
+            (paused ? NSColor.systemGray : NSColor.systemRed).withAlphaComponent(0.85).setStroke()
             p.stroke()
         }
     }

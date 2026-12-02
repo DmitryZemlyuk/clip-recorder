@@ -36,7 +36,8 @@ final class TrimWindowController: NSObject, NSWindowDelegate {
         let bar = NSHostingView(rootView: TrimBar(state: state,
                                                   onTrash: { [weak self] in self?.trash() },
                                                   onReveal: { [weak self] in self?.reveal() },
-                                                  onTrim: { [weak self] in self?.beginTrimming() }))
+                                                  onTrim: { [weak self] in self?.beginTrimming() },
+                                                  onMute: { [weak self] in self?.removeSound() }))
         let root = NSView()
         playerView.translatesAutoresizingMaskIntoConstraints = false
         bar.translatesAutoresizingMaskIntoConstraints = false
@@ -84,9 +85,14 @@ final class TrimWindowController: NSObject, NSWindowDelegate {
         let item = AVPlayerItem(url: url)
         playerView.player = AVPlayer(playerItem: item)
         state.busy = false
+        state.hasAudio = false
         Task { [weak self] in
             guard let self, let info = await RecordingInfo.load(self.url) else { return }
-            self.state.info = LF("trim.info", Format.duration(info.duration), bytes(info.size), info.url.lastPathComponent)
+            let audio = await Finalizer.hasAudio(info.url)
+            var text = LF("trim.info", Format.duration(info.duration), bytes(info.size))
+            if !audio { text += " · " + L("trim.nosound") }
+            self.state.info = text
+            self.state.hasAudio = audio
         }
         statusObserver = item.publisher(for: \.status)
             .receive(on: DispatchQueue.main)
@@ -125,6 +131,23 @@ final class TrimWindowController: NSObject, NSWindowDelegate {
         }
         guard CMTimeCompare(range.duration, .zero) > 0 else { return }
 
+        save(suffix: L("file.trimmed"), replacedToast: L("toast.trimmed"), errorTitle: L("error.trim")) { src, dst in
+            try await Finalizer.trim(src: src, range: range, dst: dst)
+        }
+    }
+
+    /// Saves the video without its sound tracks.
+    private func removeSound() {
+        guard !state.busy, state.hasAudio else { return }
+        save(suffix: L("file.muted"), replacedToast: L("toast.muted"), errorTitle: L("error.save")) { src, dst in
+            try await Finalizer.removeAudio(src: src, dst: dst)
+        }
+    }
+
+    /// Runs `make` into a temporary file, then replaces the original or adds a copy
+    /// (by the "Replace the original" checkbox), reloads the player and shows a toast.
+    private func save(suffix: String, replacedToast: String, errorTitle: String,
+                      make: @escaping (URL, URL) async throws -> Void) {
         let src = url
         let replace = Prefs.shared.replaceOnTrim
         let dir = src.deletingLastPathComponent()
@@ -132,14 +155,14 @@ final class TrimWindowController: NSObject, NSWindowDelegate {
         state.busy = true
         Task { [weak self] in
             do {
-                try await Finalizer.trim(src: src, range: range, dst: tmp)
+                try await make(src, tmp)
                 var result: URL
                 if replace {
                     self?.playerView.player?.replaceCurrentItem(with: nil)
                     _ = try FileManager.default.replaceItemAt(src, withItemAt: tmp)
                     result = src
                 } else {
-                    let name = Naming.derivedName(src.lastPathComponent, suffix: L("file.trimmed"))
+                    let name = Naming.derivedName(src.lastPathComponent, suffix: suffix)
                     result = Naming.uniqueURL(in: dir, name: name) { FileManager.default.fileExists(atPath: $0.path) }
                     try FileManager.default.moveItem(at: tmp, to: result)
                 }
@@ -147,13 +170,13 @@ final class TrimWindowController: NSObject, NSWindowDelegate {
                 self.url = result
                 self.onFileChanged?(src, result)
                 self.load()
-                self.state.show(replace ? L("toast.trimmed") : LF("toast.copy", result.lastPathComponent))
+                self.state.show(replace ? replacedToast : LF("toast.copy", result.lastPathComponent))
             } catch {
                 try? FileManager.default.removeItem(at: tmp)
                 guard let self else { return }
                 self.state.busy = false
                 if self.playerView.player?.currentItem == nil { self.load() }
-                showAlert(L("error.trim"), error.localizedDescription)
+                showAlert(errorTitle, error.localizedDescription)
             }
         }
     }
@@ -186,6 +209,7 @@ final class TrimState: ObservableObject {
     @Published var info = ""
     @Published var busy = false
     @Published var trimming = false
+    @Published var hasAudio = false
     @Published var toast: String?
     /// Changes on every toast, so the checkmark bounces even when the text repeats.
     @Published var toastID = 0
@@ -246,6 +270,7 @@ private struct TrimBar: View {
     let onTrash: () -> Void
     let onReveal: () -> Void
     let onTrim: () -> Void
+    let onMute: () -> Void
 
     var body: some View {
         HStack(spacing: 10) {
@@ -261,13 +286,28 @@ private struct TrimBar: View {
             Toggle(L("trim.replace"), isOn: $prefs.replaceOnTrim)
                 .toggleStyle(.checkbox)
                 .fixedSize()
-            Button(L("trim.trash"), role: .destructive, action: onTrash)
-                .glassButton()
                 .disabled(state.busy)
-            Button(L("trim.reveal"), action: onReveal)
-                .glassButton()
-                .disabled(state.busy)
+            Button(role: .destructive, action: onTrash) {
+                Image(systemName: "trash").foregroundStyle(.red)
+            }
+            .glassButton()
+            .help(L("trim.trash"))
+            .accessibilityLabel(L("trim.trash"))
+            .disabled(state.busy)
+            Button(action: onReveal) {
+                Image(systemName: "folder")
+            }
+            .glassButton()
+            .help(L("trim.reveal"))
+            .accessibilityLabel(L("trim.reveal"))
+            .disabled(state.busy)
             if !state.trimming {
+                Button(action: onMute) {
+                    Label(L("trim.mute"), systemImage: "speaker.slash")
+                }
+                .glassButton()
+                .tint(.accentColor)
+                .disabled(state.busy || !state.hasAudio)
                 Button(L("trim.start"), action: onTrim)
                     .prominentGlassButton()
                     .disabled(state.busy)

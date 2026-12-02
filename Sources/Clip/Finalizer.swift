@@ -96,6 +96,31 @@ enum Finalizer {
         if writer.status != .completed { throw RecorderError.writer(writer.error) }
     }
 
+    /// Copies `src` to `dst` with the video only, without re-encoding.
+    static func removeAudio(src: URL, dst: URL) async throws {
+        let asset = AVURLAsset(url: src)
+        let comp = AVMutableComposition()
+        for track in try await asset.loadTracks(withMediaType: .video) {
+            guard let t = comp.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else {
+                throw RecorderError.writer(nil)
+            }
+            let range = try await track.load(.timeRange)
+            try t.insertTimeRange(range, of: track, at: range.start)
+            t.preferredTransform = try await track.load(.preferredTransform)
+        }
+        guard let session = AVAssetExportSession(asset: comp, presetName: AVAssetExportPresetPassthrough) else {
+            throw RecorderError.writer(nil)
+        }
+        session.shouldOptimizeForNetworkUse = true
+        try? FileManager.default.removeItem(at: dst)
+        try await session.export(to: dst, as: .mp4)
+    }
+
+    static func hasAudio(_ url: URL) async -> Bool {
+        let tracks = try? await AVURLAsset(url: url).loadTracks(withMediaType: .audio)
+        return !(tracks ?? []).isEmpty
+    }
+
     /// Cuts `range` out of `src` into `dst` without re-encoding.
     static func trim(src: URL, range: CMTimeRange, dst: URL) async throws {
         let asset = AVURLAsset(url: src)

@@ -11,6 +11,7 @@ struct PopoverActions {
 struct PopoverView: View {
     @ObservedObject var prefs: Prefs
     @ObservedObject var model: AppModel
+    @ObservedObject var hotKeys = HotKeyCenter.shared
     let actions: PopoverActions
 
     var body: some View {
@@ -25,7 +26,7 @@ struct PopoverView: View {
             if let last = model.last { lastRow(last) }
         }
         .padding(14)
-        .frame(width: 320)
+        .frame(width: 340)
     }
 
     private var header: some View {
@@ -57,6 +58,9 @@ struct PopoverView: View {
             ModeTile(title: L("mode.area"), icon: "rectangle.dashed", selected: prefs.mode == .area) {
                 prefs.mode = .area
             }
+            ModeTile(title: L("mode.window"), icon: "macwindow", selected: prefs.mode == .window) {
+                prefs.mode = .window
+            }
             ModeTile(title: L("mode.screen"), icon: "display", selected: prefs.mode == .screen) {
                 prefs.mode = .screen
             }
@@ -64,7 +68,7 @@ struct PopoverView: View {
     }
 
     private var modeHint: some View {
-        Text(prefs.mode == .area ? L("mode.area.hint") : L("mode.screen.hint"))
+        Text(modeHintText)
             .font(.caption)
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
@@ -72,13 +76,25 @@ struct PopoverView: View {
             .padding(.top, -4)
     }
 
+    private var clicksAvailable: Bool { prefs.showCursor && prefs.mode != .window }
+
+    private var modeHintText: String {
+        switch prefs.mode {
+        case .area: return L("mode.area.hint")
+        case .window: return L("mode.window.hint")
+        case .screen: return L("mode.screen.hint")
+        }
+    }
+
     private var options: some View {
         VStack(spacing: 0) {
             OptionRow(icon: "cursorarrow", title: L("opt.cursor"), isOn: $prefs.showCursor)
             Divider().padding(.leading, 30)
+            // A window recording shows only that window, so the click overlay can't appear in it.
             OptionRow(icon: "cursorarrow.click", title: L("opt.clicks"), isOn: $prefs.showClicks)
-                .disabled(!prefs.showCursor)
-                .opacity(prefs.showCursor ? 1 : 0.45)
+                .disabled(!clicksAvailable)
+                .opacity(clicksAvailable ? 1 : 0.45)
+                .help(prefs.mode == .window ? L("opt.clicks.window") : "")
             Divider().padding(.leading, 30)
             OptionRow(icon: "speaker.wave.2", title: L("opt.system"), isOn: $prefs.systemAudio)
             Divider().padding(.leading, 30)
@@ -122,7 +138,9 @@ struct PopoverView: View {
             HStack(spacing: 8) {
                 Image(systemName: "record.circle.fill")
                 Text(L("record")).fontWeight(.semibold)
-                Text("⌥⇧⌘R").opacity(0.75)
+                if let s = hotKeys.shortcuts[.toggle] {
+                    Text(s.label).opacity(0.75)
+                }
             }
             .frame(maxWidth: .infinity)
             .frame(height: 28)

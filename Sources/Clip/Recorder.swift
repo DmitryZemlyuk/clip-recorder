@@ -6,6 +6,8 @@ import ClipKit
 
 struct RecordingConfig {
     let display: SCDisplay
+    /// Set in window mode: only this window is recorded, wherever it moves.
+    let window: SCWindow?
     let excludedApps: [SCRunningApplication]
     /// Area in the display's point coordinates (origin top left); nil = the whole display.
     let sourceRect: CGRect?
@@ -51,6 +53,8 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
     private var sessionStart: CMTime?
     private var lastVideo: CMSampleBuffer?
     private var finished = false
+    private var clock = PauseClock()
+    private var offset = CMTime.zero
 
     private(set) var hasSystemAudio = false
     private(set) var hasMicrophone = false
@@ -69,7 +73,8 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
         let cfg = SCStreamConfiguration()
         cfg.width = width
         cfg.height = height
-        if let r = c.sourceRect { cfg.sourceRect = r }
+        if c.window == nil, let r = c.sourceRect { cfg.sourceRect = r }
+        if c.window != nil { cfg.scalesToFit = true }
         cfg.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(fps))
         cfg.showsCursor = c.showCursor
         // ScreenCaptureKit's own click circles don't show up; ClickOverlay draws them.
@@ -129,7 +134,12 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
         guard w.startWriting() else { throw RecorderError.writer(w.error) }
         writer = w
 
-        let filter = SCContentFilter(display: c.display, excludingApplications: c.excludedApps, exceptingWindows: c.includedWindows)
+        let filter: SCContentFilter
+        if let win = c.window {
+            filter = SCContentFilter(desktopIndependentWindow: win)
+        } else {
+            filter = SCContentFilter(display: c.display, excludingApplications: c.excludedApps, exceptingWindows: c.includedWindows)
+        }
         let s = SCStream(filter: filter, configuration: cfg, delegate: self)
         try s.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
         if c.systemAudio { try s.addStreamOutput(self, type: .audio, sampleHandlerQueue: queue) }
@@ -152,6 +162,28 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
             AVNumberOfChannelsKey: channels,
             AVEncoderBitRateKey: bitRate
         ]
+    }
+
+    // MARK: Pause
+
+    private static func hostSeconds() -> Double {
+        CMClockGetTime(CMClockGetHostTimeClock()).seconds
+    }
+
+    /// Stops writing new samples; the capture keeps running so resuming is instant.
+    func pause() {
+        queue.async { [self] in
+            guard !finished else { return }
+            clock.pause(at: Self.hostSeconds())
+        }
+    }
+
+    func resume() {
+        queue.async { [self] in
+            guard !finished else { return }
+            clock.resume(at: Self.hostSeconds())
+            offset = CMTime(seconds: clock.offset, preferredTimescale: 1_000_000_000)
+        }
     }
 
     /// Stops capturing and closes the file.
@@ -179,8 +211,9 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
             done(w.status == .failed ? RecorderError.writer(w.error) : RecorderError.noFrames)
             return
         }
-        // A still screen sends no new frames: repeat the last one so the video lasts until "Stop".
-        let now = CMClockGetTime(CMClockGetHostTimeClock())
+        // A still screen sends no new frames: repeat the last one so the video lasts until "Stop"
+        // (or until the pause it was stopped in).
+        let now = CMTime(seconds: clock.end(at: Self.hostSeconds()), preferredTimescale: 1_000_000_000)
         var end = now
         if let last = lastVideo {
             let lastPTS = last.presentationTimeStamp
@@ -218,11 +251,13 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
 
     // MARK: SCStreamOutput (on `queue`)
 
-    func stream(_ stream: SCStream, didOutputSampleBuffer sb: CMSampleBuffer, of type: SCStreamOutputType) {
-        guard !finished, sb.isValid, let w = writer, w.status == .writing else { return }
+    func stream(_ stream: SCStream, didOutputSampleBuffer raw: CMSampleBuffer, of type: SCStreamOutputType) {
+        guard !finished, !clock.isPaused, raw.isValid, let w = writer, w.status == .writing else { return }
+        if type == .screen && !Self.isCompleteFrame(raw) { return }
+        // After a pause everything is moved back by the paused time.
+        guard let sb = offset == .zero ? raw : Self.shifted(raw, by: offset) else { return }
         switch type {
         case .screen:
-            guard Self.isCompleteFrame(sb) else { return }
             let pts = sb.presentationTimeStamp
             if sessionStart == nil {
                 w.startSession(atSourceTime: pts)
@@ -246,6 +281,26 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
               CMTimeCompare(sb.presentationTimeStamp, start) >= 0,
               input.isReadyForMoreMediaData else { return }
         input.append(sb)
+    }
+
+    private static func shifted(_ sb: CMSampleBuffer, by offset: CMTime) -> CMSampleBuffer? {
+        var count: CMItemCount = 0
+        CMSampleBufferGetSampleTimingInfoArray(sb, entryCount: 0, arrayToFill: nil, entriesNeededOut: &count)
+        guard count > 0 else { return nil }
+        var timings = [CMSampleTimingInfo](repeating: CMSampleTimingInfo(), count: count)
+        guard CMSampleBufferGetSampleTimingInfoArray(sb, entryCount: count, arrayToFill: &timings,
+                                                     entriesNeededOut: &count) == noErr else { return nil }
+        for i in timings.indices {
+            timings[i].presentationTimeStamp = CMTimeSubtract(timings[i].presentationTimeStamp, offset)
+            if timings[i].decodeTimeStamp.isValid {
+                timings[i].decodeTimeStamp = CMTimeSubtract(timings[i].decodeTimeStamp, offset)
+            }
+        }
+        var out: CMSampleBuffer?
+        let status = CMSampleBufferCreateCopyWithNewTiming(allocator: kCFAllocatorDefault, sampleBuffer: sb,
+                                                           sampleTimingEntryCount: count, sampleTimingArray: &timings,
+                                                           sampleBufferOut: &out)
+        return status == noErr ? out : nil
     }
 
     private static func isCompleteFrame(_ sb: CMSampleBuffer) -> Bool {

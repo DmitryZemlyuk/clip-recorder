@@ -4,7 +4,35 @@ import CoreGraphics
 /// What to capture.
 public enum CaptureMode: String, CaseIterable, Sendable {
     case area
+    case window
     case screen
+}
+
+/// Time bookkeeping for pauses: everything recorded after a pause is shifted back
+/// by the total paused time, so the parts join without a gap.
+public struct PauseClock: Sendable {
+    public private(set) var offset: Double = 0
+    public private(set) var pausedAt: Double?
+
+    public init() {}
+
+    public var isPaused: Bool { pausedAt != nil }
+
+    public mutating func pause(at t: Double) {
+        if pausedAt == nil { pausedAt = t }
+    }
+
+    public mutating func resume(at t: Double) {
+        guard let p = pausedAt else { return }
+        offset += max(0, t - p)
+        pausedAt = nil
+    }
+
+    /// Timeline time for a source time `t`.
+    public func adjusted(_ t: Double) -> Double { t - offset }
+
+    /// Where the recording ends if stopped at `t` (at the pause point while paused).
+    public func end(at t: Double) -> Double { adjusted(pausedAt ?? t) }
 }
 
 /// Video codec of the MP4 file.
