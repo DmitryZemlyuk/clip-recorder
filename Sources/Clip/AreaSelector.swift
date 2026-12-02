@@ -12,7 +12,8 @@ final class AreaSelector {
     var isActive: Bool { panel != nil }
 
     /// `initial` and the result are in the screen's local coordinates (points, origin bottom left).
-    func run(on screen: NSScreen, initial: CGRect?, completion: @escaping (CGRect?) -> Void) {
+    /// `quality` decides the size shown in the frame: the size the video will actually have.
+    func run(on screen: NSScreen, initial: CGRect?, quality: Quality, completion: @escaping (CGRect?) -> Void) {
         cancel()
         self.completion = completion
         let p = SelectionPanel(contentRect: screen.frame, styleMask: [.borderless, .nonactivatingPanel],
@@ -26,7 +27,7 @@ final class AreaSelector {
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
         p.sharingType = .none
         let view = SelectionView(frame: NSRect(origin: .zero, size: screen.frame.size))
-        view.scale = screen.backingScaleFactor
+        view.scale = quality.scale(backingScale: screen.backingScaleFactor)
         view.area = initial
         view.onFinish = { [weak self] rect in self?.finish(rect) }
         p.contentView = view
@@ -109,7 +110,7 @@ private final class SelectionView: NSView {
             dot.fill()
         }
 
-        let label = "\(Int((a.width * scale).rounded())) × \(Int((a.height * scale).rounded()))"
+        let label = "\(Geometry.evenPixels(a.width * scale)) × \(Geometry.evenPixels(a.height * scale))"
         drawPill(label, center: CGPoint(x: a.midX, y: a.midY))
     }
 

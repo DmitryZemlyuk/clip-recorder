@@ -1,4 +1,5 @@
 import AppKit
+import ClipKit
 
 /// A window that can be recorded, as macOS lists it (front to back).
 struct PickableWindow: Equatable {
@@ -19,7 +20,8 @@ final class WindowPicker {
     }
     private var moveMonitor: Any?
 
-    func run(completion: @escaping (PickableWindow?) -> Void) {
+    /// `quality` decides the size shown on a window: the size the video will actually have.
+    func run(quality: Quality, completion: @escaping (PickableWindow?) -> Void) {
         cancel()
         self.completion = completion
         windows = Self.listWindows()
@@ -37,7 +39,7 @@ final class WindowPicker {
             let v = PickerView(frame: NSRect(origin: .zero, size: screen.frame.size))
             v.picker = self
             v.screenFrame = screen.frame
-            v.scale = screen.backingScaleFactor
+            v.scale = quality.scale(backingScale: screen.backingScaleFactor)
             p.contentView = v
             panels.append(p)
             p.orderFrontRegardless()
@@ -143,7 +145,7 @@ private final class PickerView: NSView {
             if screenFrame.contains(CGPoint(x: w.frame.midX, y: w.frame.midY)) || r.intersection(bounds).width > 200 {
                 let center = CGPoint(x: r.intersection(bounds).midX, y: r.intersection(bounds).midY)
                 drawCard(title: w.owner,
-                         subtitle: "\(Int((w.frame.width * scale).rounded())) × \(Int((w.frame.height * scale).rounded()))",
+                         subtitle: "\(Geometry.evenPixels(w.frame.width * scale)) × \(Geometry.evenPixels(w.frame.height * scale))",
                          center: center)
             }
         }

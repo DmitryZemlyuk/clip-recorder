@@ -299,7 +299,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         switch mode {
         case .window:
             model.phase = .selecting
-            picker.run { [weak self] picked in
+            picker.run(quality: prefs.quality) { [weak self] picked in
                 guard let self else { return }
                 self.model.phase = .idle
                 guard let picked else { return }
@@ -309,7 +309,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             model.phase = .selecting
             let bounds = CGRect(origin: .zero, size: screen.frame.size)
             let initial = Geometry.usable(prefs.lastArea(for: displayID), in: bounds)
-            selector.run(on: screen, initial: initial) { [weak self] rect in
+            selector.run(on: screen, initial: initial, quality: prefs.quality) { [weak self] rect in
                 guard let self else { return }
                 self.model.phase = .idle
                 guard let rect else { return }
